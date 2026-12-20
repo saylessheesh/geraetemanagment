@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2b4a3a">
+<title>Geräteübergaben</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div>
+      <h1>Geräteübergaben</h1>
+      <div class="sub"><span id="count">…</span> <button id="backupHint" class="linkish" type="button"></button></div>
+    </div>
+    <button id="menuBtn" class="ghost" type="button" aria-label="Menü">☰</button>
+  </div>
+  <div class="search">
+    <input id="q" type="search" placeholder="Kundennummer filtern…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="seg" role="group" aria-label="Suchmodus">
+      <button type="button" data-mode="nr" aria-pressed="true">Kd-Nr.</button>
+      <button type="button" data-mode="all" aria-pressed="false">Alles</button>
+    </div>
+  </div>
+  <div class="chips" role="group" aria-label="Statusfilter">
+    <button type="button" data-filter="all" aria-pressed="true">Alle <b id="cAll">0</b></button>
+    <button type="button" data-filter="overdue" class="c-over" aria-pressed="false">Überfällig <b id="cOver">0</b></button>
+    <button type="button" data-filter="soon" class="c-soon" aria-pressed="false">Bald fällig <b id="cSoon">0</b></button>
+    <button type="button" data-filter="open" aria-pressed="false">Offen <b id="cOpen">0</b></button>
+    <button type="button" data-filter="returned" aria-pressed="false">Zurück <b id="cRet">0</b></button>
+  </div>
+  <div class="sortrow">
+    <label class="inline">Sortierung
+      <select id="sort">
+        <option value="due">Nach Dringlichkeit</option>
+        <option value="recent">Zuletzt bearbeitet / angesehen</option>
+        <option value="handover">Übergabedatum (neueste zuerst)</option>
+      </select>
+    </label>
+  </div>
+</header>
+
+<main>
+  <ul id="list"></ul>
+  <p id="empty" class="empty" hidden></p>
+  <button id="more" class="more" type="button" hidden></button>
+</main>
+
+<button id="addBtn" class="fab" type="button" aria-label="Neue Übergabe">+</button>
+
+<dialog id="editDlg">
+  <form id="form" novalidate>
+    <h2 id="dlgTitle">Neue Übergabe</h2>
+    <p id="statusLine" class="statusline" hidden></p>
+    <div class="two">
+      <label>Übergabe am *
+        <input name="date" type="date" required>
+      </label>
+      <label>Empfänger
+        <input name="recipient" autocomplete="off">
+      </label>
+    </div>
+    <div class="two">
+      <label>Kundennummer *
+        <input name="nr" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <label>Kundenname
+        <input name="cname" autocomplete="off">
+      </label>
+    </div>
+    <p id="dupHint" class="hint" hidden></p>
+    <label>Applikationen auf dem Gerät
+      <textarea name="apps" rows="3" placeholder="z. B. eine App pro Zeile"></textarea>
+    </label>
+    <label>Rückgabe bis <span class="opt">(Frist, optional)</span>
+      <input name="due" type="date">
+    </label>
+    <div class="quick">
+      <button type="button" class="small" data-add="7">+7 Tage</button>
+      <button type="button" class="small" data-add="14">+14 Tage</button>
+      <button type="button" class="small" data-add="30">+30 Tage</button>
+      <button type="button" class="small" data-add="0">Keine Frist</button>
+    </div>
+    <p id="dueHint" class="hint" hidden></p>
+    <div id="retBox">
+      <label>Zurückgegeben am <span class="opt">(leer = noch beim Empfänger)</span>
+        <span class="pwfield">
+          <input name="returned" type="date">
+          <button id="retToday" type="button" class="small">Heute</button>
+        </span>
+      </label>
+    </div>
+    <label>Notiz <span class="opt">(optional, nur hier sichtbar)</span>
+      <textarea name="note" rows="3"></textarea>
+    </label>
+    <p id="meta" class="meta"></p>
+    <div class="actions">
+      <button id="delBtn" type="button" class="danger">Löschen</button>
+      <span class="spacer"></span>
+      <button id="cancelBtn" type="button" class="ghost">Abbrechen</button>
+      <button type="submit" class="primary">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="menuDlg">
+  <h2>Daten &amp; Backup</h2>
+  <p class="meta">Alle Daten liegen nur auf diesem Gerät, in diesem Browser. Exportiere regelmäßig ein Backup – wenn die Browserdaten gelöscht werden, sind die Einträge sonst weg.</p>
+  <div class="menu">
+    <button id="exportBtn" type="button" class="primary">Backup exportieren (JSON)</button>
+    <button id="csvBtn" type="button">Liste als CSV exportieren (für Excel)</button>
+    <button id="impMerge" type="button">Backup importieren – zusammenführen</button>
+    <button id="impReplace" type="button" class="danger">Backup importieren – alles ersetzen</button>
+  </div>
+  <input id="file" type="file" accept="application/json,.json" hidden>
+  <p id="persistState" class="meta"></p>
+  <p id="storageState" class="meta"></p>
+  <div class="actions"><span class="spacer"></span><button id="menuClose" type="button" class="ghost">Schließen</button></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
