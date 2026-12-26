@@ -154,3 +154,45 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .lang { font-size: 14px; font-weight: 700; padding: 6px 10px; }
 #refreshBtn { font-size: 18px; padding: 6px 12px; }
 .banner { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
+
+/* ---------- App-Katalog & Icons ---------- */
+.appchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.appchip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 3px 10px 3px 3px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--bg); font-size: 13px; color: var(--text);
+}
+.appchip .appname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appico { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; flex: none; }
+.appico.letter { display: inline-grid; place-items: center; color: #fff; font-weight: 700; font-size: 12px; line-height: 1; }
+.appico.big { width: 40px; height: 40px; border-radius: 10px; font-size: 18px; }
+.appico.huge { width: 64px; height: 64px; border-radius: 14px; font-size: 28px; }
+.card.overdue .appchip, .card.today .appchip, .card.soon .appchip { background: var(--card); }
+
+.fieldblock { margin-bottom: 12px; }
+.fieldhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.picker .appchip { padding: 6px 14px 6px 6px; font-size: 15px; cursor: pointer; }
+.picker .appico { width: 28px; height: 28px; border-radius: 7px; }
+.picker .appchip[aria-pressed="true"] {
+  border-color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 16%, var(--card));
+  box-shadow: inset 0 0 0 1px var(--accent-2); font-weight: 600;
+}
+.picker .appchip[aria-pressed="true"]::after { content: "✓"; color: var(--accent-2); font-weight: 700; }
+.picker .addchip { padding: 6px 14px; border-style: dashed; color: var(--accent-2); }
+.pickhint { flex-basis: 100%; margin: 0; }
+details#freeApps { margin-top: 10px; }
+details#freeApps summary { font-size: 13px; color: var(--muted); cursor: pointer; margin-bottom: 6px; }
+
+.applist { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.approw { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.apptxt { flex: 1; min-width: 0; display: grid; }
+.apptxt strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apptxt .meta { margin: 0; }
+.approw button { padding: 6px 10px; font-size: 13px; }
+.iconrow { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.iconbtns { display: grid; gap: 6px; justify-items: start; }
+.ro dd .appchips { margin-top: 2px; }
+
+.approw { cursor: pointer; }
+.approw .iconbtn { width: 40px; height: 40px; padding: 0; font-size: 17px; display: grid; place-items: center; flex: none; }

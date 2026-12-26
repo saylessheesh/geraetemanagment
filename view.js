@@ -49,7 +49,8 @@ const T = {
 const LOCALE = { de: 'de-DE', en: 'en-GB' };
 
 let lang = pickLang();
-let data = null;            // { publishedAt, fields, entries }
+let data = null;            // { publishedAt, fields, entries, apps }
+let CAT = new Map();        // App-Katalog: id → { name, icon }
 let mode = 'nr', filter = 'all', sortBy = 'due', query = '', limit = PAGE;
 let loadState = 'loading';  // loading | ok | nodata | error | locked
 
@@ -110,7 +111,7 @@ function matchesFilter(e) {
 function matchesQuery(e, q) {
   if (!q) return true;
   if (mode === 'nr') return norm(e.nr).startsWith(q);
-  return [e.nr, e.name, e.recipient, e.apps].some(v => norm(v).includes(q));
+  return [e.nr, e.name, e.recipient, ...AppIcons.names(e, CAT)].some(v => norm(v).includes(q));
 }
 
 /* ---------- Darstellung ---------- */
@@ -138,10 +139,9 @@ function card(e) {
     if (has('due')) r.append(el('span', null, (has('date') ? '· ' : '') + t('dueBy') + ':'), el('strong', null, e.due ? fmtDate(e.due) : '—'));
     li.append(r);
   }
-  if (e.apps) {
-    const a = el('div', 'apps');
-    a.append(el('span', 'lbl', t('appsShort') + ': '), document.createTextNode(e.apps.split(/\s*\n\s*/).filter(Boolean).join(', ')));
-    li.append(a);
+  if (has('apps')) {
+    const chips = AppIcons.chips(e, CAT);
+    if (chips.childElementCount) li.append(chips);
   }
   return li;
 }
@@ -212,10 +212,17 @@ function openDetail(e) {
   const rows = [
     ['nr', e.nr], ['name', e.name], ['recipient', e.recipient],
     ['handover', e.date ? fmtDate(e.date) : '', 'date'], ['dueBy', e.due ? fmtDate(e.due) : '', 'due'],
-    ['returnedOn', e.returned ? fmtDate(e.returned) : '', 'returned'], ['apps', e.apps], ['note', e.note],
+    ['returnedOn', e.returned ? fmtDate(e.returned) : '', 'returned'], ['apps', null], ['note', e.note],
   ];
   for (const [key, val, field] of rows) {
     if (!has(field || key)) continue;
+    if (key === 'apps') {
+      const dd = el('dd');
+      const chips = AppIcons.chips(e, CAT);
+      dd.append(chips.childElementCount ? chips : document.createTextNode('—'));
+      dl.append(el('dt', null, t(key)), dd);
+      continue;
+    }
     dl.append(el('dt', null, t(key)), el('dd', null, val || '—'));
   }
   $('#detailDlg').showModal();
@@ -232,7 +239,9 @@ function normalize(d) {
     date: String(e.date || ''), recipient: String(e.recipient || ''), nr: String(e.nr || ''),
     name: String(e.name || ''), apps: String(e.apps || ''), due: String(e.due || ''),
     returned: String(e.returned || ''), note: String(e.note || ''),
+    appIds: Array.isArray(e.appIds) ? e.appIds.map(String) : [],
   }));
+  CAT = new Map(AppIcons.normalizeCatalog(d.apps).map(a => [a.id, a]));
   return d;
 }
 function savedKey() {

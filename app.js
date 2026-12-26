@@ -109,16 +109,20 @@ function download(content, type, name) {
 /* ---------- IndexedDB ---------- */
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('geraeteapp', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('entries', { keyPath: 'id' });
+    const r = indexedDB.open('geraeteapp', 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('entries')) d.createObjectStore('entries', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('apps')) d.createObjectStore('apps', { keyPath: 'id' });
+    };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
 }
-function run(m, fn) {
+function run(m, fn, store = 'entries') {
   return new Promise((res, rej) => {
-    const t = db.transaction('entries', m);
-    const r = fn(t.objectStore('entries'));
+    const t = db.transaction(store, m);
+    const r = fn(t.objectStore(store));
     t.oncomplete = () => res(r ? r.result : undefined);
     t.onerror = () => rej(t.error);
     t.onabort = () => rej(t.error || new Error('Transaktion abgebrochen'));
@@ -128,6 +132,20 @@ const dbAll = () => run('readonly', s => s.getAll());
 const dbPut = e => run('readwrite', s => { s.put(e); });
 const dbDel = id => run('readwrite', s => { s.delete(id); });
 const dbBulk = (arr, replace) => run('readwrite', s => { if (replace) s.clear(); arr.forEach(e => s.put(e)); });
+const catAll = () => run('readonly', s => s.getAll(), 'apps');
+const catPut = a => run('readwrite', s => { s.put(a); }, 'apps');
+const catDel = id => run('readwrite', s => { s.delete(id); }, 'apps');
+const catBulk = (arr, replace) => run('readwrite', s => { if (replace) s.clear(); arr.forEach(a => s.put(a)); }, 'apps');
+
+/* App-Katalog im Speicher */
+let catalog = [];
+let CAT = new Map();
+function setCatalog(list) { catalog = list; CAT = new Map(catalog.map(a => [a.id, a])); }
+function appUsage() {
+  const u = new Map();
+  for (const e of entries) for (const id of e.appIds || []) u.set(id, (u.get(id) || 0) + 1);
+  return u;
+}
 
 async function markAccess(e) {
   e.accessedAt = Date.now();
@@ -151,7 +169,7 @@ function matchesFilter(e) {
 function matchesQuery(e, q) {
   if (!q) return true;
   if (mode === 'nr') return norm(e.nr).startsWith(q);
-  return [e.nr, e.name, e.recipient, e.apps].some(v => norm(v).includes(q));
+  return [e.nr, e.name, e.recipient, ...AppIcons.names(e, CAT)].some(v => norm(v).includes(q));
 }
 
 function compare(a, b) {
@@ -183,10 +201,9 @@ function card(e) {
   if (e.note) r2.append(el('span', 'notetag', 'Notiz'));
   li.append(r2);
 
-  if (e.apps) {
-    const a = el('div', 'apps');
-    a.append(el('span', 'lbl', 'Apps: '), document.createTextNode(e.apps.split(/\s*\n\s*/).filter(Boolean).join(', ')));
-    li.append(a);
+  if ((e.appIds && e.appIds.length) || e.apps) {
+    const chips = AppIcons.chips(e, CAT);
+    if (chips.childElementCount) li.append(chips);
   }
   return li;
 }
@@ -294,6 +311,9 @@ function openEdit(e) {
   F.nr.value = e ? e.nr : (mode === 'nr' ? $('#q').value.trim() : '');
   F.cname.value = e ? e.name : '';
   F.apps.value = e ? e.apps : '';
+  pickSel = new Set(e ? (e.appIds || []).filter(id => CAT.has(id)) : []);
+  renderPicker();
+  $('#freeApps').open = !!(e && e.apps);
   F.due.value = e ? e.due : '';
   F.returned.value = e ? e.returned : '';
   F.note.value = e ? e.note : '';
@@ -332,7 +352,7 @@ form.addEventListener('submit', async ev => {
   const now = Date.now();
   const data = {
     date: F.date.value, recipient: F.recipient.value.trim(), nr: F.nr.value.trim(),
-    name: F.cname.value.trim(), apps: F.apps.value.trim(), due: F.due.value,
+    name: F.cname.value.trim(), apps: F.apps.value.trim(), appIds: [...pickSel], due: F.due.value,
     returned: editingId ? F.returned.value : '', note: F.note.value.trim(),
   };
   if (!data.nr) { toast('Bitte Kundennummer eingeben'); F.nr.focus(); return; }
@@ -340,7 +360,8 @@ form.addEventListener('submit', async ev => {
   try {
     if (editingId) {
       const e = entries.find(x => x.id === editingId);
-      const changed = FIELDS.some(k => (e[k] || '') !== data[k]);
+      const changed = FIELDS.some(k => (e[k] || '') !== data[k]) ||
+        JSON.stringify(e.appIds || []) !== JSON.stringify(data.appIds);
       Object.assign(e, data);
       if (changed) { e.updatedAt = now; markDirty(); }
       e.accessedAt = now;
@@ -376,7 +397,7 @@ $('#menuClose').addEventListener('click', () => $('#menuDlg').close());
 function openMenu() { storageInfo(); updatePubState(); $('#menuDlg').showModal(); }
 
 $('#exportBtn').addEventListener('click', () => {
-  const data = { app: 'geraeteapp', version: 1, exportedAt: new Date().toISOString(), entries };
+  const data = { app: 'geraeteapp', version: 2, exportedAt: new Date().toISOString(), entries, apps: catalog };
   download(JSON.stringify(data, null, 1), 'application/json', `geraete-backup-${today()}.json`);
   try { localStorage.setItem(BACKUP_KEY, String(Date.now())); } catch {}
   updateBackupHint();
@@ -387,7 +408,7 @@ $('#csvBtn').addEventListener('click', () => {
   const head = ['Übergabe', 'Empfänger', 'Kundennummer', 'Kundenname', 'Applikationen', 'Rückgabe bis', 'Zurückgegeben am', 'Status', 'Notiz'];
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = entries.slice().sort(compare).map(e => [
-    fmtDate(e.date), e.recipient, e.nr, e.name, e.apps, e.due ? fmtDate(e.due) : '',
+    fmtDate(e.date), e.recipient, e.nr, e.name, AppIcons.names(e, CAT).join(', '), e.due ? fmtDate(e.due) : '',
     e.returned ? fmtDate(e.returned) : '', statusText(e), e.note,
   ].map(cell).join(';'));
   download('\uFEFF' + [head.map(cell).join(';'), ...rows].join('\r\n'), 'text/csv', `geraeteuebergaben-${today()}.csv`);
@@ -407,14 +428,17 @@ $('#file').addEventListener('change', async ev => {
     const arr = Array.isArray(data) ? data : data && data.entries;
     if (!Array.isArray(arr)) throw new Error('Datei ist kein gültiges Backup.');
     const clean = normalizeAll(arr);
+    const cat = AppIcons.normalizeCatalog(data && data.apps);
 
     if (importMode === 'replace') {
       if (!confirm(`Alle ${entries.length} vorhandenen Übergaben löschen und durch ${clean.length} aus der Datei ersetzen?`)) return;
       await dbBulk(clean, true);
       entries = clean;
+      if (cat.length) { await catBulk(cat, true); setCatalog(cat); }
       markDirty();
       toast(`${clean.length} Übergaben geladen`);
     } else {
+      await mergeCatalog(cat);
       const { added, updated } = await mergeIn(clean);
       toast(`${added} neu, ${updated} aktualisiert`);
     }
@@ -458,6 +482,7 @@ function normalizeAll(arr) {
     nr: String(x.nr).trim(),
     name: String(x.name ?? ''),
     apps: String(x.apps ?? ''),
+    appIds: Array.isArray(x.appIds) ? x.appIds.map(String) : [],
     due: ds(x.due),
     returned: ds(x.returned),
     note: String(x.note ?? ''),
@@ -549,9 +574,12 @@ function buildPublic(c) {
   const list = entries.filter(e => c.incReturned || !e.returned).map(e => {
     const o = { id: e.id, updatedAt: e.updatedAt };
     fields.forEach(f => { o[f] = e[f] || ''; });
+    if (c.fields.apps) o.appIds = (e.appIds || []).filter(id => CAT.has(id));
     return o;
   });
-  return { app: 'geraeteapp', kind: 'public', version: 1, publishedAt: new Date().toISOString(), fields, entries: list };
+  const used = new Set(list.flatMap(o => o.appIds || []));
+  const apps = catalog.filter(a => used.has(a.id)).map(a => ({ id: a.id, name: a.name, icon: a.icon, updatedAt: a.updatedAt }));
+  return { app: 'geraeteapp', kind: 'public', version: 2, publishedAt: new Date().toISOString(), fields, apps, entries: list };
 }
 
 async function ghGetSha(c) {
@@ -630,6 +658,7 @@ async function pullPublished() {
     const msg = `${data.entries.length} veröffentlichte Einträge mit den vorhandenen zusammenführen?` +
       (missing.length ? `\n\nHinweis: Nicht veröffentlichte Felder (${missing.join(', ')}) sind darin nicht enthalten.` : '');
     if (!confirm(msg)) return;
+    await mergeCatalog(AppIcons.normalizeCatalog(data.apps));
     const { added, updated } = await mergeIn(normalizeAll(data.entries));
     $('#menuDlg').close();
     render();
@@ -711,6 +740,196 @@ $('#pubNow').addEventListener('click', publish);
 $('#pullBtn').addEventListener('click', pullPublished);
 $('#ghSettingsBtn').addEventListener('click', openGhSettings);
 
+/* ---------- App-Katalog ---------- */
+async function mergeCatalog(clean) {
+  const put = [];
+  for (const a of clean) {
+    const cur = CAT.get(a.id);
+    if (!cur || (a.updatedAt || 0) > (cur.updatedAt || 0)) put.push(a);
+  }
+  if (!put.length) return 0;
+  await catBulk(put, false);
+  const map = new Map(CAT);
+  put.forEach(a => map.set(a.id, a));
+  setCatalog([...map.values()]);
+  return put.length;
+}
+
+// Auswahl im Eintrag-Dialog
+let pickSel = new Set();
+function sortedCatalog() {
+  const u = appUsage();
+  return catalog.slice().sort((a, b) => (u.get(b.id) || 0) - (u.get(a.id) || 0) || a.name.localeCompare(b.name, 'de'));
+}
+function renderPicker() {
+  const box = $('#appPicker');
+  box.replaceChildren();
+  if (!catalog.length) box.append(el('p', 'meta pickhint', 'Noch keine Apps gespeichert. Lege häufig genutzte Apps einmal an – danach wählst du sie hier einfach per Tipp aus.'));
+  for (const a of sortedCatalog()) {
+    const b = AppIcons.chip(a, 'button');
+    b.type = 'button';
+    b.dataset.id = a.id;
+    b.setAttribute('aria-pressed', String(pickSel.has(a.id)));
+    box.append(b);
+  }
+  const add = el('button', 'appchip addchip', '+ Neue App');
+  add.type = 'button';
+  add.dataset.act = 'new';
+  box.append(add);
+}
+$('#appPicker').addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.act === 'new') { openAppEdit(null, id => { pickSel.add(id); renderPicker(); }); return; }
+  const id = b.dataset.id;
+  if (pickSel.has(id)) pickSel.delete(id); else pickSel.add(id);
+  b.setAttribute('aria-pressed', String(pickSel.has(id)));
+});
+
+// Verwaltung
+function renderAppsList() {
+  const ul = $('#appsList');
+  ul.replaceChildren();
+  const u = appUsage();
+  if (!catalog.length) { ul.append(el('li', 'meta', 'Noch keine Apps angelegt.')); return; }
+  for (const a of sortedCatalog()) {
+    const li = el('li', 'approw');
+    li.dataset.id = a.id;
+    const n = u.get(a.id) || 0;
+    const txt = el('div', 'apptxt');
+    txt.append(el('strong', null, a.name), el('span', 'meta', n === 1 ? '1 Übergabe' : `${n} Übergaben`));
+    const ed = el('button', 'iconbtn', '✎'); ed.type = 'button'; ed.dataset.act = 'edit'; ed.setAttribute('aria-label', `${a.name} bearbeiten`); ed.title = 'Bearbeiten';
+    const del = el('button', 'iconbtn danger', '✕'); del.type = 'button'; del.dataset.act = 'del'; del.setAttribute('aria-label', `${a.name} löschen`); del.title = 'Löschen';
+    li.append(AppIcons.icon(a, 'appico big'), txt, ed, del);
+    ul.append(li);
+  }
+}
+function openAppsDlg() { renderAppsList(); $('#appsDlg').showModal(); }
+$('#menuApps').addEventListener('click', openAppsDlg);
+$('#manageAppsBtn').addEventListener('click', openAppsDlg);
+$('#appsClose').addEventListener('click', () => $('#appsDlg').close());
+$('#appsDlg').addEventListener('close', () => { if ($('#editDlg').open) renderPicker(); render(); });
+$('#appNewBtn').addEventListener('click', () => openAppEdit(null, () => renderAppsList()));
+$('#appsList').addEventListener('click', async ev => {
+  const row = ev.target.closest('.approw');
+  if (!row) return;
+  const a = CAT.get(row.dataset.id);
+  if (!a) return;
+  const b = ev.target.closest('button[data-act]');
+  if (!b || b.dataset.act === 'edit') { openAppEdit(a, () => renderAppsList()); return; }
+  const n = appUsage().get(a.id) || 0;
+  if (!confirm(`App „${a.name}“ löschen?` + (n ? `\n\nSie ist bei ${n} Übergabe(n) ausgewählt und wird dort entfernt.` : ''))) return;
+  const now = Date.now();
+  const changed = entries.filter(e => (e.appIds || []).includes(a.id));
+  changed.forEach(e => { e.appIds = e.appIds.filter(id => id !== a.id); e.updatedAt = now; });
+  await dbBulk(changed, false);
+  await catDel(a.id);
+  setCatalog(catalog.filter(x => x.id !== a.id));
+  pickSel.delete(a.id);
+  markDirty();
+  renderAppsList();
+  toast('App gelöscht');
+});
+
+// Bearbeiten / Anlegen einer App
+let appEditing = null, appIcon = '', appOnSaved = null;
+const AF = $('#appForm').elements;
+function showIconPreview() {
+  const p = $('#iconPreview');
+  p.replaceChildren(AppIcons.icon({ name: AF.appname.value || '?', icon: appIcon }, 'appico huge'));
+  $('#iconClear').hidden = !appIcon;
+}
+function openAppEdit(a, onSaved) {
+  appEditing = a; appIcon = a ? a.icon : ''; appOnSaved = onSaved;
+  AF.appname.value = a ? a.name : '';
+  $('#appEditTitle').textContent = a ? 'App bearbeiten' : 'Neue App';
+  $('#appErr').hidden = true;
+  showIconPreview();
+  $('#appEditDlg').showModal();
+  AF.appname.focus();
+}
+AF.appname.addEventListener('input', () => { if (!appIcon) showIconPreview(); });
+$('#iconPick').addEventListener('click', () => $('#iconFile').click());
+$('#iconClear').addEventListener('click', () => { appIcon = ''; showIconPreview(); });
+$('#iconFile').addEventListener('change', async ev => {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  try { appIcon = await fileToIcon(file); showIconPreview(); }
+  catch (err) { $('#appErr').hidden = false; $('#appErr').textContent = err.message; }
+});
+$('#appCancel').addEventListener('click', () => $('#appEditDlg').close());
+$('#appForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const name = AF.appname.value.trim();
+  const err = $('#appErr');
+  if (!name) { err.hidden = false; err.textContent = 'Bitte einen Namen eingeben.'; return; }
+  const dup = catalog.find(x => x.name.toLowerCase() === name.toLowerCase() && (!appEditing || x.id !== appEditing.id));
+  if (dup) { err.hidden = false; err.textContent = `„${dup.name}“ gibt es schon.`; return; }
+  const a = { id: appEditing ? appEditing.id : uid(), name, icon: appIcon, updatedAt: Date.now() };
+  await catPut(a);
+  const map = new Map(CAT); map.set(a.id, a); setCatalog([...map.values()]);
+  markDirty();
+  $('#appEditDlg').close();
+  if (appOnSaved) appOnSaved(a.id);
+  toast('App gespeichert');
+});
+
+// Bild einlesen und auf 96×96 px verkleinern (Seitenverhältnis bleibt, transparenter Rand).
+function fileToIcon(file) {
+  return new Promise((res, rej) => {
+    if (file.size > 15 * 1024 * 1024) { rej(new Error('Das Bild ist zu groß (max. 15 MB).')); return; }
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('Die Datei konnte nicht gelesen werden.'));
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const S = 96;
+        const c = document.createElement('canvas');
+        c.width = c.height = S;
+        const x = c.getContext('2d');
+        const w = img.naturalWidth || S, h = img.naturalHeight || S;
+        const k = Math.min(S / w, S / h);
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(img, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k);
+        res(c.toDataURL('image/png'));
+      };
+      img.onerror = () => rej(new Error('Dieses Bildformat wird nicht unterstützt (PNG, JPG, WebP oder SVG verwenden).'));
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
+// Bisherigen Freitext in den Katalog übernehmen
+$('#appImportFree').addEventListener('click', async () => {
+  const split = t => String(t || '').split(/\s*\n\s*|\s*,\s*/).map(x => x.trim()).filter(Boolean);
+  const byName = new Map(catalog.map(a => [a.name.toLowerCase(), a]));
+  const found = new Map();
+  for (const e of entries) for (const n of split(e.apps)) if (!found.has(n.toLowerCase())) found.set(n.toLowerCase(), n.slice(0, 60));
+  if (!found.size) { alert('In den bisherigen Übergaben steht kein Freitext bei den Apps.'); return; }
+  const fresh = [...found].filter(([k]) => !byName.has(k));
+  if (!confirm(`${found.size} verschiedene Apps im Freitext gefunden, davon ${fresh.length} neu:\n\n${[...found.values()].join(', ')}\n\nIn den Katalog übernehmen und bei den Übergaben als Auswahl setzen? Icons kannst du danach ergänzen.`)) return;
+  const now = Date.now();
+  const added = fresh.map(([k, n]) => { const a = { id: uid(), name: n, icon: '', updatedAt: now }; byName.set(k, a); return a; });
+  await catBulk(added, false);
+  setCatalog([...catalog, ...added]);
+  const changed = [];
+  for (const e of entries) {
+    const names = split(e.apps);
+    if (!names.length) continue;
+    const ids = new Set(e.appIds || []);
+    names.forEach(n => ids.add(byName.get(n.toLowerCase()).id));
+    e.appIds = [...ids]; e.apps = ''; e.updatedAt = now;
+    changed.push(e);
+  }
+  await dbBulk(changed, false);
+  markDirty();
+  renderAppsList();
+  render();
+  toast(`${added.length} Apps angelegt, ${changed.length} Übergaben umgestellt`);
+});
+
 /* ---------- Start ---------- */
 // Status hängt vom heutigen Datum ab: beim Zurückkehren in die App und um Mitternacht neu zeichnen.
 let lastDay = today();
@@ -723,6 +942,7 @@ setInterval(refreshIfNewDay, 60000);
   try {
     db = await openDB();
     entries = (await dbAll()) || [];
+    setCatalog(AppIcons.normalizeCatalog((await catAll()) || []));
     render();
     updatePubDot();
     requestPersist();

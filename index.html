@@ -78,9 +78,13 @@
       </label>
     </div>
     <p id="dupHint" class="hint" hidden></p>
-    <label>Applikationen auf dem Gerät
-      <textarea name="apps" rows="3" placeholder="z. B. eine App pro Zeile"></textarea>
-    </label>
+    <div class="fieldblock">
+      <div class="fieldhead"><span>Applikationen auf dem Gerät</span><button type="button" id="manageAppsBtn" class="small">Apps verwalten</button></div>
+      <div id="appPicker" class="picker"></div>
+      <details id="freeApps"><summary>Weitere Apps als Freitext</summary>
+        <textarea name="apps" rows="2" placeholder="eine App pro Zeile"></textarea>
+      </details>
+    </div>
     <label>Rückgabe bis <span class="opt">(Frist, optional)</span>
       <input name="due" type="date">
     </label>
@@ -116,6 +120,7 @@
   <h2>Daten &amp; Backup</h2>
   <p class="meta">Alle Daten liegen nur auf diesem Gerät, in diesem Browser. Exportiere regelmäßig ein Backup – wenn die Browserdaten gelöscht werden, sind die Einträge sonst weg.</p>
   <div class="menu">
+    <button id="menuApps" type="button">Apps verwalten (Namen &amp; Icons)</button>
     <button id="exportBtn" type="button" class="primary">Backup exportieren (JSON)</button>
     <button id="csvBtn" type="button">Liste als CSV exportieren (für Excel)</button>
     <button id="impMerge" type="button">Backup importieren – zusammenführen</button>
@@ -196,8 +201,39 @@
   </form>
 </dialog>
 
+<dialog id="appsDlg">
+  <h2>Apps verwalten</h2>
+  <p class="meta">Lege häufig genutzte Apps einmal mit Namen und Icon an. Bei einer Übergabe wählst du sie dann nur noch per Tipp aus.</p>
+  <ul id="appsList" class="applist"></ul>
+  <div class="menu">
+    <button id="appNewBtn" type="button" class="primary">+ Neue App</button>
+    <button id="appImportFree" type="button">Apps aus bisherigem Freitext übernehmen</button>
+  </div>
+  <div class="actions"><span class="spacer"></span><button id="appsClose" type="button" class="ghost">Schließen</button></div>
+</dialog>
+
+<dialog id="appEditDlg">
+  <form id="appForm" novalidate>
+    <h2 id="appEditTitle">Neue App</h2>
+    <div class="iconrow">
+      <span id="iconPreview" class="iconpreview"></span>
+      <div class="iconbtns">
+        <button id="iconPick" type="button" class="small">Icon wählen …</button>
+        <button id="iconClear" type="button" class="small ghost">Icon entfernen</button>
+      </div>
+    </div>
+    <input id="iconFile" type="file" accept="image/*" hidden>
+    <label>Name der App *
+      <input name="appname" autocomplete="off" maxlength="60">
+    </label>
+    <p id="appErr" class="hint" hidden></p>
+    <div class="actions"><span class="spacer"></span><button id="appCancel" type="button" class="ghost">Abbrechen</button><button type="submit" class="primary">Speichern</button></div>
+  </form>
+</dialog>
+
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="crypto.js"></script>
+<script src="appicons.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
