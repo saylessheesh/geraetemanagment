@@ -490,6 +490,7 @@ const GH_DEFAULTS = {
   owner: '', repo: '', branch: 'main', path: 'daten.json', token: '',
   fields: { date: true, recipient: true, nr: true, name: true, apps: true, due: true, returned: true, note: false },
   incReturned: true,
+  viewPassword: '', viewSalt: '',
 };
 
 function ghLoad() {
@@ -511,7 +512,7 @@ function updatePubState() {
   try { lp = +localStorage.getItem('geraete.lastPublished') || 0; } catch {}
   const s = $('#pubState');
   if (!ghReady(c)) { s.textContent = 'Noch nicht eingerichtet – tippe auf „Einstellungen für GitHub…“.'; return; }
-  s.textContent = `Ziel: ${c.owner}/${c.repo} → ${c.path}. ` +
+  s.textContent = `Ziel: ${c.owner}/${c.repo} → ${c.path} (${c.viewPassword ? 'mit Passwort verschlüsselt' : 'ohne Passwort, für alle lesbar'}). ` +
     (lp ? `Zuletzt veröffentlicht: ${fmtTs(lp)}. ` : 'Noch nie veröffentlicht. ') +
     (isDirty() ? 'Es gibt unveröffentlichte Änderungen.' : 'Alles veröffentlicht.');
 }
@@ -560,6 +561,14 @@ async function ghGetSha(c) {
   return (await res.json()).sha || null;
 }
 
+// Schlüssel aus dem Ansichts-Passwort ableiten (dauert ca. 1 Sekunde, daher zwischengespeichert).
+let keyCache = { id: '', key: null };
+async function viewKey(c) {
+  const id = c.viewPassword + '|' + c.viewSalt;
+  if (keyCache.id !== id) keyCache = { id, key: await PubCrypto.deriveKey(c.viewPassword, c.viewSalt) };
+  return keyCache.key;
+}
+
 let publishing = false;
 async function publish() {
   const c = ghLoad();
@@ -571,10 +580,12 @@ async function publish() {
   toast('Veröffentliche …');
   try {
     const data = buildPublic(c);
-    const content = utf8ToBase64(JSON.stringify(data));
+    const payload = c.viewPassword ? await PubCrypto.encrypt(data, await viewKey(c), c.viewSalt) : data;
+    const content = utf8ToBase64(JSON.stringify(payload));
     for (let attempt = 0; attempt < 2; attempt++) {
       const sha = await ghGetSha(c);
-      const body = { message: `Daten aktualisiert (${data.entries.length} Einträge)`, content, branch: c.branch };
+      const message = c.viewPassword ? 'Daten aktualisiert (verschlüsselt)' : `Daten aktualisiert (${data.entries.length} Einträge)`;
+      const body = { message, content, branch: c.branch };
       if (sha) body.sha = sha;
       const res = await fetch(ghUrl(c), {
         method: 'PUT', headers: { ...ghHeaders(c), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -607,7 +618,13 @@ async function pullPublished() {
       { headers: ghHeaders(c, 'application/vnd.github.raw+json'), cache: 'no-store' });
     if (res.status === 404) { alert('Es wurde noch nichts veröffentlicht.'); return; }
     if (!res.ok) throw await ghError(res);
-    const data = await res.json();
+    let data = await res.json();
+    if (PubCrypto.isEncrypted(data)) {
+      if (!c.viewPassword) throw new Error('Die veröffentlichten Daten sind verschlüsselt – bitte zuerst das Passwort in den Einstellungen eintragen.');
+      const key = await PubCrypto.deriveKey(c.viewPassword, data.kdf.salt, data.kdf.iterations);
+      try { data = await PubCrypto.decrypt(data, key); }
+      catch { throw new Error('Das eingetragene Passwort passt nicht zu den veröffentlichten Daten.'); }
+    }
     if (!data || !Array.isArray(data.entries)) throw new Error('Unerwartetes Dateiformat.');
     const missing = PUB_FIELDS.filter(f => !(data.fields || []).includes(f));
     const msg = `${data.entries.length} veröffentlichte Einträge mit den vorhandenen zusammenführen?` +
@@ -629,6 +646,8 @@ function openGhSettings() {
   G.owner.value = c.owner; G.repo.value = c.repo; G.branch.value = c.branch; G.path.value = c.path; G.token.value = c.token;
   PUB_FIELDS.forEach(f => { G['f_' + f].checked = !!c.fields[f]; });
   G.incReturned.checked = !!c.incReturned;
+  G.viewPassword.value = c.viewPassword || '';
+  G.viewPassword.classList.add('masked'); $('#vpToggle').textContent = 'Zeigen';
   G.token.classList.add('masked'); $('#tokToggle').textContent = 'Zeigen';
   $('#ghTestState').textContent = '';
   $('#ghDlg').showModal();
@@ -641,6 +660,7 @@ function readGhForm() {
     branch: G.branch.value.trim() || 'main',
     path: G.path.value.trim().replace(/^\/+/, '') || 'daten.json',
     token: G.token.value.trim(), fields, incReturned: G.incReturned.checked,
+    viewPassword: G.viewPassword.value,
   };
 }
 $('#tokToggle').addEventListener('click', () => {
@@ -648,12 +668,21 @@ $('#tokToggle').addEventListener('click', () => {
   $('#tokToggle').textContent = show ? 'Verbergen' : 'Zeigen';
 });
 $('#ghCancel').addEventListener('click', () => $('#ghDlg').close());
+$('#vpToggle').addEventListener('click', () => {
+  const show = G.viewPassword.classList.toggle('masked') === false;
+  $('#vpToggle').textContent = show ? 'Verbergen' : 'Zeigen';
+});
 $('#ghForm').addEventListener('submit', ev => {
   ev.preventDefault();
-  const before = JSON.stringify({ f: ghLoad().fields, r: ghLoad().incReturned });
+  const old = ghLoad();
   const c = readGhForm();
+  if (c.viewPassword && c.viewPassword.length < 12 &&
+      !confirm('Das Passwort ist kürzer als 12 Zeichen und damit leichter zu erraten. Trotzdem verwenden?')) return;
+  // Neues Passwort → neues Salt; ohne Passwort kein Salt.
+  c.viewSalt = !c.viewPassword ? '' : (c.viewPassword === old.viewPassword && old.viewSalt ? old.viewSalt : PubCrypto.randomB64(16));
   ghSave(c);
-  if (JSON.stringify({ f: c.fields, r: c.incReturned }) !== before) markDirty();
+  const changed = JSON.stringify([c.fields, c.incReturned, c.viewPassword]) !== JSON.stringify([old.fields, old.incReturned, old.viewPassword]);
+  if (changed) markDirty();
   $('#ghDlg').close();
   updatePubState();
   toast('Einstellungen gespeichert');

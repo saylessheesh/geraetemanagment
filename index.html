@@ -177,6 +177,15 @@
     </div>
     <label class="check"><input type="checkbox" name="incReturned"> Auch bereits zurückgegebene Geräte veröffentlichen</label>
 
+    <h3>Zugriffsschutz für die öffentliche Ansicht</h3>
+    <label>Passwort <span class="opt">(leer = ohne Passwort, für alle lesbar)</span>
+      <span class="pwfield">
+        <input name="viewPassword" class="masked" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mind. 12 Zeichen empfohlen">
+        <button id="vpToggle" type="button" class="small">Zeigen</button>
+      </span>
+    </label>
+    <p class="meta">Mit Passwort werden die Daten vor dem Hochladen verschlüsselt (AES-256). Die Ansicht fragt einmal danach und merkt es sich auf dem Gerät. Wenn du das Passwort änderst, müssen alle das neue eingeben. Nutze ein langes Passwort, z. B. vier zufällige Wörter.</p>
+
     <p id="ghTestState" class="meta"></p>
     <div class="actions">
       <button id="ghTest" type="button">Verbindung testen</button>
@@ -188,6 +197,7 @@
 </dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="crypto.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

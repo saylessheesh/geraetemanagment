@@ -1,10 +1,10 @@
 // Service Worker: speichert die App-Dateien, damit sie komplett offline läuft.
 // Nach einer Änderung an den Dateien die Versionsnummer erhöhen.
 const PREFIX = 'geraeteapp-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './manifest.json',
-  './view.html', './view.js', './view.webmanifest',
+  './view.html', './view.js', './view.webmanifest', './crypto.js',
   './icon-192.png', './icon-512.png',
 ];
 const DATA_FILE = 'daten.json';

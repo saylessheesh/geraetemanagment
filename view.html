@@ -20,6 +20,7 @@
       <div class="sub"><span id="count">…</span> <span id="stamp"></span></div>
     </div>
     <div class="hdrbtns">
+      <button id="lockBtn" class="ghost" type="button" data-i18n-label="lock" hidden>🔒</button>
       <button id="refreshBtn" class="ghost" type="button" data-i18n-label="refresh">⟳</button>
       <button id="langBtn" class="ghost lang" type="button">EN</button>
     </div>
@@ -63,6 +64,20 @@
   <div class="actions"><span class="spacer"></span><button id="dClose" type="button" class="primary" data-i18n="close">Schließen</button></div>
 </dialog>
 
+<dialog id="pwDlg">
+  <form id="pwForm" novalidate>
+    <h2 data-i18n="pwTitle">Passwort erforderlich</h2>
+    <p class="meta" data-i18n="pwText">Diese Übersicht ist geschützt. Bitte gib das Passwort ein, das du erhalten hast.</p>
+    <label><span data-i18n="pwLabel">Passwort</span>
+      <input id="pwInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">
+    </label>
+    <label class="check"><input id="pwRemember" type="checkbox" checked> <span data-i18n="pwRemember">Auf diesem Gerät merken</span></label>
+    <p id="pwError" class="hint" hidden></p>
+    <div class="actions"><button id="pwLang" type="button" class="ghost lang">EN</button><span class="spacer"></span><button id="pwSubmit" type="submit" class="primary" data-i18n="pwUnlock">Entsperren</button></div>
+  </form>
+</dialog>
+
+<script src="crypto.js"></script>
 <script src="view.js"></script>
 </body>
 </html>
