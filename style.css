@@ -137,3 +137,20 @@ label input[type="date"] { min-height: 46px; }
 .statusline { margin: -4px 0 12px; font-weight: 700; font-size: 14px; padding: 8px 10px; border-radius: 10px; background: var(--bg); }
 .statusline.overdue { background: var(--danger); color: #fff; }
 .statusline.today, .statusline.soon { background: var(--warn); color: #fff; }
+
+/* ---------- Veröffentlichen & Ansicht ---------- */
+.hdrbtns { display: flex; gap: 6px; align-items: center; }
+#pubBtn { position: relative; font-size: 20px; padding: 6px 12px; }
+#pubBtn:disabled { opacity: .5; }
+.dot { position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); border: 2px solid var(--bg); }
+dialog h3 { font-size: 15px; margin: 16px 0 6px; }
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-bottom: 6px; }
+label.check { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--text); font-size: 15px; }
+label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.btnlink { display: block; text-align: center; text-decoration: none; color: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 14px; }
+.ro { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 0 0 14px; font-size: 15px; }
+.ro dt { color: var(--muted); }
+.ro dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.lang { font-size: 14px; font-weight: 700; padding: 6px 10px; }
+#refreshBtn { font-size: 18px; padding: 6px 12px; }
+.banner { margin: 8px 0 0; font-size: 13px; color: var(--warn); }

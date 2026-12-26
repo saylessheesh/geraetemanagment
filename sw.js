@@ -1,8 +1,13 @@
 // Service Worker: speichert die App-Dateien, damit sie komplett offline läuft.
 // Nach einer Änderung an den Dateien die Versionsnummer erhöhen.
 const PREFIX = 'geraeteapp-';
-const CACHE = PREFIX + 'v1';
-const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = PREFIX + 'v2';
+const ASSETS = [
+  './', './index.html', './style.css', './app.js', './manifest.json',
+  './view.html', './view.js', './view.webmanifest',
+  './icon-192.png', './icon-512.png',
+];
+const DATA_FILE = 'daten.json';
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
@@ -19,8 +24,27 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request))
-  );
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;   // z. B. GitHub-API: nicht anfassen
+
+  // Veröffentlichte Daten: immer zuerst frisch aus dem Netz, offline der zuletzt geladene Stand.
+  if (url.pathname.endsWith('/' + DATA_FILE)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const key = new URL(DATA_FILE, self.registration.scope).href;
+      try {
+        const res = await fetch(req);
+        if (res.ok) cache.put(key, res.clone());
+        return res;
+      } catch {
+        return (await cache.match(key)) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // App-Dateien: zuerst aus dem Cache.
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then(r => r || fetch(req)));
 });

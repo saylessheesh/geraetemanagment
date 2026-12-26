@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#2b4a3a">
 <title>Geräteübergaben</title>
@@ -19,7 +19,10 @@
       <h1>Geräteübergaben</h1>
       <div class="sub"><span id="count">…</span> <button id="backupHint" class="linkish" type="button"></button></div>
     </div>
-    <button id="menuBtn" class="ghost" type="button" aria-label="Menü">☰</button>
+    <div class="hdrbtns">
+      <button id="pubBtn" class="ghost" type="button" aria-label="Veröffentlichen" title="Veröffentlichen">⇪<span id="pubDot" class="dot" hidden></span></button>
+      <button id="menuBtn" class="ghost" type="button" aria-label="Menü">☰</button>
+    </div>
   </div>
   <div class="search">
     <input id="q" type="search" placeholder="Kundennummer filtern…" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -119,9 +122,69 @@
     <button id="impReplace" type="button" class="danger">Backup importieren – alles ersetzen</button>
   </div>
   <input id="file" type="file" accept="application/json,.json" hidden>
+
+  <h3>Öffentlich veröffentlichen</h3>
+  <p id="pubState" class="meta"></p>
+  <div class="menu">
+    <button id="pubNow" type="button" class="primary">Jetzt veröffentlichen</button>
+    <button id="pullBtn" type="button">Veröffentlichten Stand laden (zusammenführen)</button>
+    <button id="ghSettingsBtn" type="button">Einstellungen für GitHub…</button>
+    <a class="btnlink" href="view.html" target="_blank" rel="noopener">Öffentliche Ansicht öffnen</a>
+  </div>
+
   <p id="persistState" class="meta"></p>
   <p id="storageState" class="meta"></p>
   <div class="actions"><span class="spacer"></span><button id="menuClose" type="button" class="ghost">Schließen</button></div>
+</dialog>
+
+<dialog id="ghDlg">
+  <form id="ghForm" novalidate>
+    <h2>Veröffentlichen über GitHub</h2>
+    <p class="meta">Die Daten werden als Datei in dein GitHub-Repository geschrieben und sind danach über die öffentliche Ansicht für alle lesbar. Der Zugangsschlüssel (Token) bleibt nur auf diesem Gerät gespeichert.</p>
+    <div class="two">
+      <label>GitHub-Benutzername
+        <input name="owner" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="z. B. maxmuster">
+      </label>
+      <label>Repository
+        <input name="repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="z. B. geraete">
+      </label>
+    </div>
+    <div class="two">
+      <label>Branch
+        <input name="branch" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="main">
+      </label>
+      <label>Dateiname
+        <input name="path" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="daten.json">
+      </label>
+    </div>
+    <label>Token (Fine-grained, nur dieses Repository, „Contents: Read and write“)
+      <span class="pwfield">
+        <input name="token" class="masked" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+        <button id="tokToggle" type="button" class="small">Zeigen</button>
+      </span>
+    </label>
+
+    <h3>Welche Felder werden veröffentlicht?</h3>
+    <div class="checks">
+      <label class="check"><input type="checkbox" name="f_date"> Übergabedatum</label>
+      <label class="check"><input type="checkbox" name="f_recipient"> Empfänger</label>
+      <label class="check"><input type="checkbox" name="f_nr"> Kundennummer</label>
+      <label class="check"><input type="checkbox" name="f_name"> Kundenname</label>
+      <label class="check"><input type="checkbox" name="f_apps"> Applikationen</label>
+      <label class="check"><input type="checkbox" name="f_due"> Rückgabefrist</label>
+      <label class="check"><input type="checkbox" name="f_returned"> Rückgabedatum</label>
+      <label class="check"><input type="checkbox" name="f_note"> Notiz</label>
+    </div>
+    <label class="check"><input type="checkbox" name="incReturned"> Auch bereits zurückgegebene Geräte veröffentlichen</label>
+
+    <p id="ghTestState" class="meta"></p>
+    <div class="actions">
+      <button id="ghTest" type="button">Verbindung testen</button>
+      <span class="spacer"></span>
+      <button id="ghCancel" type="button" class="ghost">Abbrechen</button>
+      <button type="submit" class="primary">Speichern</button>
+    </div>
+  </form>
 </dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>

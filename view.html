@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2b4a3a">
+<title>Geräteübergaben</title>
+<link rel="manifest" href="view.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div>
+      <h1 data-i18n="title">Geräteübergaben</h1>
+      <div class="sub"><span id="count">…</span> <span id="stamp"></span></div>
+    </div>
+    <div class="hdrbtns">
+      <button id="refreshBtn" class="ghost" type="button" data-i18n-label="refresh">⟳</button>
+      <button id="langBtn" class="ghost lang" type="button">EN</button>
+    </div>
+  </div>
+  <div class="search">
+    <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="seg" role="group">
+      <button type="button" data-mode="nr" aria-pressed="true" data-i18n="modeNr">Kd-Nr.</button>
+      <button type="button" data-mode="all" aria-pressed="false" data-i18n="modeAll">Alles</button>
+    </div>
+  </div>
+  <div class="chips" role="group">
+    <button type="button" data-filter="all" aria-pressed="true"><span data-i18n="fAll">Alle</span> <b id="cAll">0</b></button>
+    <button type="button" data-filter="overdue" class="c-over" aria-pressed="false"><span data-i18n="fOver">Überfällig</span> <b id="cOver">0</b></button>
+    <button type="button" data-filter="soon" class="c-soon" aria-pressed="false"><span data-i18n="fSoon">Bald fällig</span> <b id="cSoon">0</b></button>
+    <button type="button" data-filter="open" aria-pressed="false"><span data-i18n="fOpen">Offen</span> <b id="cOpen">0</b></button>
+    <button type="button" data-filter="returned" aria-pressed="false"><span data-i18n="fRet">Zurück</span> <b id="cRet">0</b></button>
+  </div>
+  <div class="sortrow">
+    <label class="inline"><span data-i18n="sort">Sortierung</span>
+      <select id="sort">
+        <option value="due" data-i18n="sortDue">Nach Dringlichkeit</option>
+        <option value="handover" data-i18n="sortHandover">Übergabedatum (neueste zuerst)</option>
+        <option value="updated" data-i18n="sortUpdated">Zuletzt geändert</option>
+      </select>
+    </label>
+  </div>
+  <p id="banner" class="banner" hidden></p>
+</header>
+
+<main>
+  <ul id="list"></ul>
+  <p id="empty" class="empty" hidden></p>
+  <button id="more" class="more" type="button" hidden></button>
+</main>
+
+<dialog id="detailDlg">
+  <h2 id="dTitle"></h2>
+  <p id="dStatus" class="statusline"></p>
+  <dl id="dList" class="ro"></dl>
+  <div class="actions"><span class="spacer"></span><button id="dClose" type="button" class="primary" data-i18n="close">Schließen</button></div>
+</dialog>
+
+<script src="view.js"></script>
+</body>
+</html>

@@ -342,13 +342,14 @@ form.addEventListener('submit', async ev => {
       const e = entries.find(x => x.id === editingId);
       const changed = FIELDS.some(k => (e[k] || '') !== data[k]);
       Object.assign(e, data);
-      if (changed) e.updatedAt = now;
+      if (changed) { e.updatedAt = now; markDirty(); }
       e.accessedAt = now;
       await dbPut(e);
     } else {
       const e = { id: uid(), ...data, createdAt: now, updatedAt: now, accessedAt: now };
       await dbPut(e);
       entries.push(e);
+      markDirty();
     }
     $('#editDlg').close();
     toast('Gespeichert');
@@ -363,6 +364,7 @@ $('#delBtn').addEventListener('click', async () => {
   if (!confirm(`Übergabe „${e.nr}${e.name ? ' – ' + e.name : ''}“ vom ${fmtDate(e.date)} wirklich löschen?`)) return;
   await dbDel(e.id);
   entries = entries.filter(x => x.id !== e.id);
+  markDirty();
   $('#editDlg').close();
   toast('Gelöscht');
 });
@@ -371,7 +373,7 @@ $('#delBtn').addEventListener('click', async () => {
 $('#menuBtn').addEventListener('click', openMenu);
 $('#backupHint').addEventListener('click', openMenu);
 $('#menuClose').addEventListener('click', () => $('#menuDlg').close());
-function openMenu() { storageInfo(); $('#menuDlg').showModal(); }
+function openMenu() { storageInfo(); updatePubState(); $('#menuDlg').showModal(); }
 
 $('#exportBtn').addEventListener('click', () => {
   const data = { app: 'geraeteapp', version: 1, exportedAt: new Date().toISOString(), entries };
@@ -404,39 +406,16 @@ $('#file').addEventListener('change', async ev => {
     const data = JSON.parse(await file.text());
     const arr = Array.isArray(data) ? data : data && data.entries;
     if (!Array.isArray(arr)) throw new Error('Datei ist kein gültiges Backup.');
-    const now = Date.now();
-    const ds = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
-    const clean = arr.filter(x => x && x.nr != null && String(x.nr).trim() !== '').map(x => ({
-      id: String(x.id || uid()),
-      date: ds(x.date) || today(),
-      recipient: String(x.recipient ?? ''),
-      nr: String(x.nr).trim(),
-      name: String(x.name ?? ''),
-      apps: String(x.apps ?? ''),
-      due: ds(x.due),
-      returned: ds(x.returned),
-      note: String(x.note ?? ''),
-      createdAt: +x.createdAt || now,
-      updatedAt: +x.updatedAt || +x.createdAt || now,
-      accessedAt: +x.accessedAt || 0,
-    }));
+    const clean = normalizeAll(arr);
 
     if (importMode === 'replace') {
       if (!confirm(`Alle ${entries.length} vorhandenen Übergaben löschen und durch ${clean.length} aus der Datei ersetzen?`)) return;
       await dbBulk(clean, true);
       entries = clean;
+      markDirty();
       toast(`${clean.length} Übergaben geladen`);
     } else {
-      const map = new Map(entries.map(e => [e.id, e]));
-      const toPut = [];
-      let added = 0, updated = 0;
-      for (const x of clean) {
-        const cur = map.get(x.id);
-        if (!cur) { map.set(x.id, x); toPut.push(x); added++; }
-        else if (touched(x) > touched(cur)) { map.set(x.id, x); toPut.push(x); updated++; }
-      }
-      await dbBulk(toPut, false);
-      entries = [...map.values()];
+      const { added, updated } = await mergeIn(clean);
       toast(`${added} neu, ${updated} aktualisiert`);
     }
     $('#menuDlg').close();
@@ -468,6 +447,241 @@ async function storageInfo() {
   }
 }
 
+/* ---------- Import-Hilfen (Backup und veröffentlichter Stand) ---------- */
+function normalizeAll(arr) {
+  const now = Date.now();
+  const ds = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
+  return arr.filter(x => x && x.nr != null && String(x.nr).trim() !== '').map(x => ({
+    id: String(x.id || uid()),
+    date: ds(x.date) || today(),
+    recipient: String(x.recipient ?? ''),
+    nr: String(x.nr).trim(),
+    name: String(x.name ?? ''),
+    apps: String(x.apps ?? ''),
+    due: ds(x.due),
+    returned: ds(x.returned),
+    note: String(x.note ?? ''),
+    createdAt: +x.createdAt || +x.updatedAt || now,
+    updatedAt: +x.updatedAt || +x.createdAt || now,
+    accessedAt: +x.accessedAt || 0,
+  }));
+}
+
+// Pro id gewinnt der neuere Stand. Gibt die Anzahl neuer und aktualisierter Einträge zurück.
+async function mergeIn(clean) {
+  const map = new Map(entries.map(e => [e.id, e]));
+  const toPut = [];
+  let added = 0, updated = 0;
+  for (const x of clean) {
+    const cur = map.get(x.id);
+    if (!cur) { map.set(x.id, x); toPut.push(x); added++; }
+    else if (touched(x) > touched(cur)) { map.set(x.id, x); toPut.push(x); updated++; }
+  }
+  await dbBulk(toPut, false);
+  entries = [...map.values()];
+  if (toPut.length) markDirty();
+  return { added, updated };
+}
+
+/* ---------- Veröffentlichen über GitHub ---------- */
+const GH_KEY = 'geraete.github';
+const PUB_FIELDS = ['date', 'recipient', 'nr', 'name', 'apps', 'due', 'returned', 'note'];
+const GH_DEFAULTS = {
+  owner: '', repo: '', branch: 'main', path: 'daten.json', token: '',
+  fields: { date: true, recipient: true, nr: true, name: true, apps: true, due: true, returned: true, note: false },
+  incReturned: true,
+};
+
+function ghLoad() {
+  try {
+    const s = JSON.parse(localStorage.getItem(GH_KEY) || '{}');
+    return { ...GH_DEFAULTS, ...s, fields: { ...GH_DEFAULTS.fields, ...(s.fields || {}) } };
+  } catch { return { ...GH_DEFAULTS, fields: { ...GH_DEFAULTS.fields } }; }
+}
+function ghSave(cfg) { try { localStorage.setItem(GH_KEY, JSON.stringify(cfg)); } catch {} }
+const ghReady = c => c.owner && c.repo && c.token;
+
+function markDirty() { try { localStorage.setItem('geraete.dirty', '1'); } catch {} updatePubDot(); }
+function isDirty() { try { return localStorage.getItem('geraete.dirty') === '1'; } catch { return false; } }
+function updatePubDot() { $('#pubDot').hidden = !isDirty(); }
+
+function updatePubState() {
+  const c = ghLoad();
+  let lp = 0;
+  try { lp = +localStorage.getItem('geraete.lastPublished') || 0; } catch {}
+  const s = $('#pubState');
+  if (!ghReady(c)) { s.textContent = 'Noch nicht eingerichtet – tippe auf „Einstellungen für GitHub…“.'; return; }
+  s.textContent = `Ziel: ${c.owner}/${c.repo} → ${c.path}. ` +
+    (lp ? `Zuletzt veröffentlicht: ${fmtTs(lp)}. ` : 'Noch nie veröffentlicht. ') +
+    (isDirty() ? 'Es gibt unveröffentlichte Änderungen.' : 'Alles veröffentlicht.');
+}
+
+function ghUrl(c) {
+  const path = c.path.split('/').map(encodeURIComponent).join('/');
+  return `https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/contents/${path}`;
+}
+function ghHeaders(c, accept = 'application/vnd.github+json') {
+  return { Authorization: `Bearer ${c.token}`, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' };
+}
+async function ghError(res) {
+  let msg = '';
+  try { msg = (await res.json()).message || ''; } catch {}
+  const hints = {
+    401: 'Token ungültig oder abgelaufen.',
+    403: 'Keine Berechtigung – hat der Token „Contents: Read and write“ für dieses Repository?',
+    404: 'Repository, Branch oder Datei nicht gefunden – oder der Token hat keinen Zugriff auf dieses Repository.',
+    409: 'Konflikt beim Schreiben – bitte nochmal versuchen.',
+    422: 'GitHub hat die Anfrage abgelehnt (z. B. falscher Branch-Name).',
+  };
+  return new Error(`${hints[res.status] || 'Fehler ' + res.status + '.'}${msg ? ' (' + msg + ')' : ''}`);
+}
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function buildPublic(c) {
+  const fields = PUB_FIELDS.filter(f => c.fields[f]);
+  const list = entries.filter(e => c.incReturned || !e.returned).map(e => {
+    const o = { id: e.id, updatedAt: e.updatedAt };
+    fields.forEach(f => { o[f] = e[f] || ''; });
+    return o;
+  });
+  return { app: 'geraeteapp', kind: 'public', version: 1, publishedAt: new Date().toISOString(), fields, entries: list };
+}
+
+async function ghGetSha(c) {
+  const res = await fetch(`${ghUrl(c)}?ref=${encodeURIComponent(c.branch)}&t=${Date.now()}`, { headers: ghHeaders(c), cache: 'no-store' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw await ghError(res);
+  return (await res.json()).sha || null;
+}
+
+let publishing = false;
+async function publish() {
+  const c = ghLoad();
+  if (!ghReady(c)) { openGhSettings(); toast('Bitte zuerst GitHub einrichten'); return; }
+  if (!navigator.onLine) { toast('Keine Internetverbindung'); return; }
+  if (publishing) return;
+  publishing = true;
+  $('#pubBtn').disabled = $('#pubNow').disabled = true;
+  toast('Veröffentliche …');
+  try {
+    const data = buildPublic(c);
+    const content = utf8ToBase64(JSON.stringify(data));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const sha = await ghGetSha(c);
+      const body = { message: `Daten aktualisiert (${data.entries.length} Einträge)`, content, branch: c.branch };
+      if (sha) body.sha = sha;
+      const res = await fetch(ghUrl(c), {
+        method: 'PUT', headers: { ...ghHeaders(c), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        try {
+          localStorage.setItem('geraete.lastPublished', String(Date.now()));
+          localStorage.removeItem('geraete.dirty');
+        } catch {}
+        updatePubDot(); updatePubState();
+        toast(`${data.entries.length} Einträge veröffentlicht – in 1–2 Min. sichtbar`);
+        return;
+      }
+      if ((res.status === 409 || res.status === 422) && attempt === 0) continue;   // sha veraltet: einmal neu versuchen
+      throw await ghError(res);
+    }
+  } catch (err) {
+    alert('Veröffentlichen fehlgeschlagen: ' + (err.message || err));
+  } finally {
+    publishing = false;
+    $('#pubBtn').disabled = $('#pubNow').disabled = false;
+  }
+}
+
+async function pullPublished() {
+  const c = ghLoad();
+  if (!ghReady(c)) { openGhSettings(); return; }
+  try {
+    const res = await fetch(`${ghUrl(c)}?ref=${encodeURIComponent(c.branch)}&t=${Date.now()}`,
+      { headers: ghHeaders(c, 'application/vnd.github.raw+json'), cache: 'no-store' });
+    if (res.status === 404) { alert('Es wurde noch nichts veröffentlicht.'); return; }
+    if (!res.ok) throw await ghError(res);
+    const data = await res.json();
+    if (!data || !Array.isArray(data.entries)) throw new Error('Unerwartetes Dateiformat.');
+    const missing = PUB_FIELDS.filter(f => !(data.fields || []).includes(f));
+    const msg = `${data.entries.length} veröffentlichte Einträge mit den vorhandenen zusammenführen?` +
+      (missing.length ? `\n\nHinweis: Nicht veröffentlichte Felder (${missing.join(', ')}) sind darin nicht enthalten.` : '');
+    if (!confirm(msg)) return;
+    const { added, updated } = await mergeIn(normalizeAll(data.entries));
+    $('#menuDlg').close();
+    render();
+    toast(`${added} neu, ${updated} aktualisiert`);
+  } catch (err) {
+    alert('Laden fehlgeschlagen: ' + (err.message || err));
+  }
+}
+
+/* Einstellungen-Dialog */
+const G = $('#ghForm').elements;
+function openGhSettings() {
+  const c = ghLoad();
+  G.owner.value = c.owner; G.repo.value = c.repo; G.branch.value = c.branch; G.path.value = c.path; G.token.value = c.token;
+  PUB_FIELDS.forEach(f => { G['f_' + f].checked = !!c.fields[f]; });
+  G.incReturned.checked = !!c.incReturned;
+  G.token.classList.add('masked'); $('#tokToggle').textContent = 'Zeigen';
+  $('#ghTestState').textContent = '';
+  $('#ghDlg').showModal();
+}
+function readGhForm() {
+  const fields = {};
+  PUB_FIELDS.forEach(f => { fields[f] = G['f_' + f].checked; });
+  return {
+    owner: G.owner.value.trim(), repo: G.repo.value.trim(),
+    branch: G.branch.value.trim() || 'main',
+    path: G.path.value.trim().replace(/^\/+/, '') || 'daten.json',
+    token: G.token.value.trim(), fields, incReturned: G.incReturned.checked,
+  };
+}
+$('#tokToggle').addEventListener('click', () => {
+  const show = G.token.classList.toggle('masked') === false;
+  $('#tokToggle').textContent = show ? 'Verbergen' : 'Zeigen';
+});
+$('#ghCancel').addEventListener('click', () => $('#ghDlg').close());
+$('#ghForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const before = JSON.stringify({ f: ghLoad().fields, r: ghLoad().incReturned });
+  const c = readGhForm();
+  ghSave(c);
+  if (JSON.stringify({ f: c.fields, r: c.incReturned }) !== before) markDirty();
+  $('#ghDlg').close();
+  updatePubState();
+  toast('Einstellungen gespeichert');
+});
+$('#ghTest').addEventListener('click', async () => {
+  const c = readGhForm();
+  const s = $('#ghTestState');
+  if (!ghReady(c)) { s.textContent = 'Bitte Benutzername, Repository und Token ausfüllen.'; return; }
+  s.textContent = 'Teste …';
+  try {
+    const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}`,
+      { headers: ghHeaders(c), cache: 'no-store' });
+    if (!res.ok) throw await ghError(res);
+    const repo = await res.json();
+    const canWrite = repo.permissions ? repo.permissions.push : true;
+    s.textContent = canWrite
+      ? `✓ Verbunden mit ${repo.full_name}${repo.private ? ' (privat – GitHub Pages braucht im kostenlosen Plan ein öffentliches Repository)' : ''}.`
+      : '✗ Repository gefunden, aber der Token darf nicht schreiben.';
+  } catch (err) {
+    s.textContent = '✗ ' + (err.message || err);
+  }
+});
+
+$('#pubBtn').addEventListener('click', publish);
+$('#pubNow').addEventListener('click', publish);
+$('#pullBtn').addEventListener('click', pullPublished);
+$('#ghSettingsBtn').addEventListener('click', openGhSettings);
+
 /* ---------- Start ---------- */
 // Status hängt vom heutigen Datum ab: beim Zurückkehren in die App und um Mitternacht neu zeichnen.
 let lastDay = today();
@@ -481,6 +695,7 @@ setInterval(refreshIfNewDay, 60000);
     db = await openDB();
     entries = (await dbAll()) || [];
     render();
+    updatePubDot();
     requestPersist();
   } catch (err) {
     const empty = $('#empty');
